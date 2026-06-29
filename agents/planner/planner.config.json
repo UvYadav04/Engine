@@ -1,0 +1,13 @@
+{
+  "llm": {
+    "provider": "groq",
+    "model": "llama-3.3-70b-versatile"
+  },
+  "fallback_llm": {
+    "provider": "groq",
+    "model": "llama-3.3-70b-versatile"
+  },
+  "clarification_mode": "auto",
+  "agent_max_tool_iterations": 2,
+  "reflect_on_tool_use": true
+}

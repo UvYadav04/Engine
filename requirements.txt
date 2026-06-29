@@ -1,0 +1,19 @@
+# CloudBridge engine — Python >= 3.12
+#
+# Install (with this directory as your project root):
+#   pip install -r requirements.txt
+#
+# run_workflow.py also needs the server package (GitHub clone, logging):
+#   pip install -e ../server/
+
+# AutoGen multi-agent stack (keep versions aligned)
+autogen-core==0.7.5
+autogen-agentchat==0.7.5
+autogen-ext[anthropic,openai]==0.7.5
+
+# Config & validation
+pydantic>=2.10.0,<3.0.0
+pydantic-settings>=2.7.0
+
+# Repowise MCP client (repository intelligence)
+mcp>=1.4.0
