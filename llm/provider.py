@@ -86,13 +86,13 @@ class LLMProvider:
         model = config.model
 
         if provider == "openai":
-            return OpenAIChatCompletionClient(model=model, api_key=config.api_key)
+            return LoggingModel(model=model, api_key=config.api_key)
 
         if provider == "anthropic":
             return AnthropicChatCompletionClient(model=model, api_key=config.api_key)
 
         if provider == "gemini":
-            return OpenAIChatCompletionClient(
+            return LoggingModel(
                 model=model,
                 api_key=config.api_key,
                 base_url=GEMINI_OPENAI_BASE_URL,

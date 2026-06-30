@@ -29,6 +29,12 @@ _PROJECTION_BUDGET: dict[AgentType, int] = {
     AgentType.PLANNER: 0,  # the planner never sees repository content
 }
 
+# These node types are always shown in full — truncating them defeats their
+# purpose (e.g. the overview contains the tool_guide the model needs to plan).
+_ALWAYS_FULL_NODE_TYPES: frozenset[MemoryNodeType] = frozenset(
+    {MemoryNodeType.OVERVIEW}
+)
+
 _DEFAULT_BUDGET = 1200
 _SUMMARY_CHARS = 240
 
@@ -43,7 +49,25 @@ class MemoryManager:
         return self._memory
 
     def ingest(self, *, source_tool: str, label: str, raw: str) -> MemoryNode:
-        """Store a raw tool result as a single structured memory node."""
+        """Store a raw tool result as a single structured memory node.
+
+        If a node with the same label was already stored (i.e. the identical
+        tool call was made before), the existing node is returned unchanged so
+        the agent receives a clear cache-hit signal instead of a duplicate.
+        """
+        existing = self._memory.find_by_label(label)
+        if existing is not None:
+            self._events.emit_event(
+                EventType.MEMORY_NODE_ADDED,
+                agent="memory_manager",
+                message=f"Cache hit for '{label}' — returning existing node {existing.id}",
+                node_id=existing.id,
+                node_type=existing.type.value,
+                label=label,
+                raw_length=existing.raw_length,
+            )
+            return existing
+
         node_type = TOOL_TO_NODE_TYPE.get(source_tool, MemoryNodeType.CONTEXT)
         node = MemoryNode(
             type=node_type,
@@ -64,14 +88,34 @@ class MemoryManager:
         )
         return node
 
-    def project_tool_result(self, agent_type: AgentType, node: MemoryNode) -> str:
-        """Return what a given agent is allowed to see for a single tool result."""
+    def project_tool_result(
+        self, agent_type: AgentType, node: MemoryNode, *, cache_hit: bool = False
+    ) -> str:
+        """Return what a given agent is allowed to see for a single tool result.
+
+        When *cache_hit* is True a prominent note is prepended so the model
+        knows it already retrieved this data and should not call the same tool
+        again.
+
+        Nodes whose type is in *_ALWAYS_FULL_NODE_TYPES* (e.g. OVERVIEW) are
+        never truncated — cutting them would hide the tool_guide and
+        architecture sections the model needs to plan correctly.
+        """
         budget = _PROJECTION_BUDGET.get(agent_type, _DEFAULT_BUDGET)
-        if budget <= 0:
-            return f"[memory:{node.id}] {node.summary}"
 
         body = node.raw.strip()
         header = f"[memory:{node.id}] {node.type.value} — {node.label}"
+        if cache_hit:
+            header = (
+                f"[ALREADY RETRIEVED — do NOT call this tool again for '{node.label}']\n{header}"
+            )
+
+        # Certain node types are always shown in full regardless of agent budget.
+        if node.type in _ALWAYS_FULL_NODE_TYPES or budget <= 0:
+            if budget <= 0 and node.type not in _ALWAYS_FULL_NODE_TYPES:
+                return f"[memory:{node.id}] {node.summary}"
+            return f"{header}\n{body}"
+
         if len(body) <= budget:
             return f"{header}\n{body}"
 

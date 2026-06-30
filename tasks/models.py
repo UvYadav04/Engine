@@ -41,6 +41,9 @@ class Task:
     path: str = ""  # file path for CREATE_FILE / DELETE_FILE
     requirements: list[str] = field(default_factory=list)
     suggested_imports: list[str] = field(default_factory=list)
+    # IDs of tasks that must complete before this one can start.
+    # Use this to express CREATE-before-MODIFY ordering in compound requests.
+    depends_on: list[str] = field(default_factory=list)
     status: TaskStatus = TaskStatus.PENDING
     execution_summary: str = ""
     artifacts: list[str] = field(default_factory=list)
@@ -62,6 +65,7 @@ class Task:
             "path": self.path,
             "requirements": list(self.requirements),
             "suggested_imports": list(self.suggested_imports),
+            "depends_on": list(self.depends_on),
             "status": self.status.value,
             "execution_summary": self.execution_summary,
             "artifacts": list(self.artifacts),

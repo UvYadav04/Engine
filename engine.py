@@ -1,17 +1,11 @@
 """The Engine: pure multi-agent orchestration.
 
-Responsibilities are deliberately thin — the engine wires shared services
-(event bus, repository memory, task store) and drives agents in sequence:
+Wires shared services (event bus, repository memory, task store) and drives the
+Execution Planner agent:
 
-    user query -> Planner -> EngineeringObjective -> Execution Planner -> Tasks
+    user query -> Execution Planner -> Tasks
 
-It does not perform repository reasoning or editing itself. Agents are
-self-contained; the engine wires shared services (event bus, repository memory,
-task store) and drives agents in sequence.
-
-This V1 implements the workflow up to and including the Execution Planner
-(task creation). The Engineering Manager / worker layer is intentionally not
-wired yet, but TaskManager already exposes the consumption API it will use.
+Agents load their own LLM config. The engine only injects shared services.
 """
 
 from __future__ import annotations
@@ -24,8 +18,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from agents.objective import EngineeringObjective
-from agents.planner.config import PlannerConfig
+from agents.execution_planner.config import ExecutionPlannerConfig
 from events.bus import EventBus
 from events.types import Event, EventType
 from memory.manager import MemoryManager
@@ -40,7 +33,6 @@ AGENT = "engine"
 
 class EngineResult(BaseModel):
     user_query: str
-    objective: EngineeringObjective
     tasks: list[dict] = Field(default_factory=list)
     events: list[dict] = Field(default_factory=list)
 
@@ -51,16 +43,12 @@ class Engine:
         *,
         repository: RepositoryIntelligence | None = None,
         event_bus: EventBus | None = None,
-        planner_config: PlannerConfig | None = None,
-        max_tool_iterations: int = 24,
+        execution_planner_config: ExecutionPlannerConfig | None = None,
     ) -> None:
         self._events = event_bus or EventBus()
-        self._max_tool_iterations = max_tool_iterations
-
+        self._execution_planner_config = execution_planner_config
         self._memory = MemoryManager(event_bus=self._events)
         self._tasks = TaskManager(event_bus=self._events)
-        # A provider may be injected here for convenience; indexing (async I/O)
-        # is deferred to attach_repository()/run() since __init__ can't await.
         self._repository: RepositoryIntelligence | None = repository
         self._repository_ready = False
 
@@ -106,9 +94,7 @@ class Engine:
         )
 
     async def run(self, user_query: str) -> EngineResult:
-        """Drive the workflow: Planner -> Execution Planner -> Tasks."""
-        # Index lazily if a provider was injected via the constructor and not
-        # yet attached. Safe to call repeatedly; the provider guards itself.
+        """Drive the workflow: Execution Planner -> Tasks."""
         await self._ensure_repository_ready()
 
         self._events.emit_event(
@@ -119,20 +105,16 @@ class Engine:
         )
 
         try:
-            from agents.planner.agent import PlannerAgent
+            from agents.execution_planner.agent import ExecutionPlannerAgent
 
-            planner = PlannerAgent(event_bus=self._events)
-            objective = await planner.run(user_query)
-
-            tasks: list[Task] = []
-            # execution_planner = ExecutionPlannerAgent(
-            #     repository=self._repository,
-            #     memory_manager=self._memory,
-            #     task_manager=self._tasks,
-            #     event_bus=self._events,
-            #     max_tool_iterations=self._max_tool_iterations,
-            # )
-            # tasks = await execution_planner.run(objective)
+            execution_planner = ExecutionPlannerAgent(
+                repository=self._repository,
+                memory_manager=self._memory,
+                task_manager=self._tasks,
+                event_bus=self._events,
+                config=self._execution_planner_config,
+            )
+            tasks: list[Task] = await execution_planner.run(user_query)
         except Exception as exc:
             self._events.emit_event(
                 EventType.ENGINE_FAILED,
@@ -151,7 +133,6 @@ class Engine:
 
         return EngineResult(
             user_query=user_query,
-            objective=objective,
             tasks=[task.to_dict() for task in tasks],
             events=[event.to_dict() for event in self._events.history],
         )

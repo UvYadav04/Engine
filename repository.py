@@ -36,7 +36,7 @@ logger = logging.getLogger("engine.repository")
 # A repository that is already indexed on disk. When pointed here (or any path
 # that already has a ``.repowise`` index) with ``assume_indexed=True``, the
 # engine skips init/update and just starts the MCP server against it.
-DEFAULT_REPO_PATH = Path(r"D:\Web-development\Veda AI\server")
+DEFAULT_REPO_PATH = Path(r"D:/Web-development/Veda AI/server")
 
 
 # The reason this Protocol exists is to define a contract (interface) that any repository intelligence provider must satisfy for use in the engine.
@@ -58,16 +58,16 @@ class RepositoryIntelligence(Protocol):
         """Return a high-level architecture overview of the repository."""
         ...
 
-    async def search_code(self, query: str, limit: int = 10) -> str:
-        """Semantically search the repository for code and documentation."""
+    async def search_code(self, query: str, mode: str = "hybrid", limit: int = 10) -> str:
+        """Search the repository. mode: symbol | path | concept | hybrid."""
         ...
 
     async def get_context(self, target: str) -> str:
-        """Retrieve contextual information for a file, module, or symbol."""
+        """Retrieve structural context for a file or module path (no '::')."""
         ...
 
-    async def get_symbol(self, symbol: str) -> str:
-        """Retrieve source and metadata for an indexed symbol."""
+    async def get_symbol(self, symbol: str, context_lines: int = 0) -> str:
+        """Retrieve source for a symbol id or a line-range slice of a file."""
         ...
 
     async def ask(self, question: str) -> str:
@@ -132,11 +132,7 @@ def read_index_embedder(repo_path: Path | str) -> str | None:
 
 
 class RepowiseRepository:
-    """Concrete :class:`RepositoryIntelligence` backed by the Repowise CLI/MCP.
 
-    Indexes a repository (init/update) then opens an MCP stdio session and
-    exposes the engine's repository operations as MCP tool calls.
-    """
 
     def __init__(
         self,
@@ -253,18 +249,56 @@ class RepowiseRepository:
         await session.initialize()
         self._session = session
 
-    async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> str:
+    async def _call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        prefer_structured: bool = False,
+    ) -> str:
         if self._session is None:
             raise RepositoryIntelligenceError("Repowise MCP session is not initialized")
 
-        result = await self._session.call_tool(name, arguments=arguments or {})
-        chunks: list[str] = []
+        args = arguments or {}
+
+        # ── MCP REQUEST ──────────────────────────────────────────────────────
+        print(f"\n{'─'*60}")
+        print(f"MCP → repowise  tool={name!r}  args={json.dumps(args)}")
+
+        result = await self._session.call_tool(name, arguments=args)
+
+        # ── MCP RESPONSE ─────────────────────────────────────────────────────
+        text_chunks: list[str] = []
         for content in result.content:
             text = getattr(content, "text", None)
             if text:
-                chunks.append(text)
-        if chunks:
-            return "\n".join(chunks)
+                text_chunks.append(text)
+
+        has_structured = bool(result.structuredContent)
+        total_text_chars = sum(len(c) for c in text_chunks)
+        print(
+            f"MCP ← repowise  tool={name!r}  "
+            f"text_chunks={len(text_chunks)}  text_chars={total_text_chars}  "
+            f"structured={has_structured}"
+        )
+        if text_chunks:
+            preview = text_chunks[0][:300]
+            print(f"  text preview: {preview}" + ("…" if len(text_chunks[0]) > 300 else ""))
+        if has_structured:
+            structured_preview = json.dumps(result.structuredContent)[:300]
+            print(
+                f"  structured preview: {structured_preview}"
+                + ("…" if len(json.dumps(result.structuredContent)) > 300 else "")
+            )
+        print(f"{'─'*60}")
+
+        # When the caller wants the structured payload (e.g. get_overview), check
+        # it first so we don't accidentally surface a truncated text fallback.
+        if prefer_structured and result.structuredContent:
+            return json.dumps(result.structuredContent, indent=2)
+
+        if text_chunks:
+            return "\n".join(text_chunks)
 
         if result.structuredContent:
             return json.dumps(result.structuredContent, indent=2)
@@ -272,16 +306,20 @@ class RepowiseRepository:
         return ""
 
     async def get_repository_overview(self) -> str:
-        return await self._call_tool("get_overview")
+        return await self._call_tool("get_overview", prefer_structured=True)
 
-    async def search_code(self, query: str, limit: int = 10) -> str:
-        return await self._call_tool("search_codebase", {"query": query, "limit": limit})
+    async def search_code(self, query: str, mode: str = "hybrid", limit: int = 10) -> str:
+        args: dict[str, Any] = {"query": query, "limit": limit, "mode": mode}
+        return await self._call_tool("search_codebase", args)
 
     async def get_context(self, target: str) -> str:
         return await self._call_tool("get_context", {"targets": [target], "compact": True})
 
-    async def get_symbol(self, symbol: str) -> str:
-        return await self._call_tool("get_symbol", {"symbol": symbol})
+    async def get_symbol(self, symbol: str, context_lines: int = 0) -> str:
+        args: dict[str, Any] = {"symbol_id": symbol}
+        if context_lines > 0:
+            args["context_lines"] = context_lines
+        return await self._call_tool("get_symbol", args)
 
     async def ask(self, question: str) -> str:
         return await self._call_tool("get_answer", {"question": question})

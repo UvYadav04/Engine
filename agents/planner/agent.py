@@ -45,9 +45,10 @@ class PlannerAgent:
     def __init__(
         self,
         *,
+        config: PlannerConfig | None = None,
         event_bus: EventBus | None = None,
     ) -> None:
-        self._config = PlannerConfig.load()
+        self._config = config or PlannerConfig.load()
         self._model = self._config.create_model_client()
         self._fallback_model = self._config.create_fallback_model_client()
         self._clarification = self._config.create_clarification_handler()

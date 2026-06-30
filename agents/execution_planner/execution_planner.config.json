@@ -1,0 +1,9 @@
+{
+  "llm": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b"
+  },
+  "clarification_mode": "auto",
+  "agent_max_tool_iterations": 24,
+  "reflect_on_tool_use": true
+}

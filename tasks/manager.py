@@ -32,6 +32,7 @@ class TaskManager:
         path: str = "",
         requirements: list[str] | None = None,
         suggested_imports: list[str] | None = None,
+        depends_on: list[str] | None = None,
         agent: str = "execution_planner",
     ) -> Task:
         task = Task(
@@ -41,6 +42,7 @@ class TaskManager:
             path=path.strip(),
             requirements=[r.strip() for r in (requirements or []) if r.strip()],
             suggested_imports=[i.strip() for i in (suggested_imports or []) if i.strip()],
+            depends_on=[d.strip() for d in (depends_on or []) if d.strip()],
         )
         self._tasks[task.id] = task
         self._order.append(task.id)

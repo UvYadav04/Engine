@@ -10,6 +10,7 @@ __all__ = [
     "PlannerAgent",
     "PlannerConfig",
     "ExecutionPlannerAgent",
+    "ExecutionPlannerConfig",
 ]
 
 if TYPE_CHECKING:
@@ -36,4 +37,8 @@ def __getattr__(name: str) -> object:
         from agents.execution_planner import ExecutionPlannerAgent
 
         return ExecutionPlannerAgent
+    if name == "ExecutionPlannerConfig":
+        from agents.execution_planner import ExecutionPlannerConfig
+
+        return ExecutionPlannerConfig
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -16,7 +16,7 @@ ensure_paths()
 # from app.core.logging import setup_logging  # noqa: E402
 # from app.services.github_service import GitHubRepositoryService  # noqa: E402
 
-from agents.planner.config import PlannerConfig  # noqa: E402
+from agents.execution_planner.config import ExecutionPlannerConfig  # noqa: E402
 from engine import Engine  # noqa: E402
 from events.types import Event  # noqa: E402
 from repository import (  # noqa: E402
@@ -27,7 +27,7 @@ from repository import (  # noqa: E402
 from settings import get_settings  # noqa: E402
 
 DEFAULT_REPO_URL = "https://github.com/UvYadav04/Architekt-AI---server"
-DEFAULT_QUERY = "Can you please add an media upload feature to the server."
+DEFAULT_QUERY = "Can you please integrate aws s3 bucket with the server."
 
 
 def show(text: str = "") -> None:
@@ -70,11 +70,11 @@ async def _run(
     reindex: bool,
     verbose: bool = False,
 ) -> None:
-    planner_config = PlannerConfig.load()
+    execution_planner_config = ExecutionPlannerConfig.load()
     if interactive:
-        planner_config = planner_config.with_clarification_mode("cli")
+        execution_planner_config = execution_planner_config.with_clarification_mode("cli")
 
-    engine = Engine(planner_config=planner_config)
+    engine = Engine(execution_planner_config=execution_planner_config)
     if verbose:
         engine.events.subscribe(_print_event)
 
@@ -84,9 +84,6 @@ async def _run(
 
         show(f"\n=== Running engine for query: {query!r} ===")
         result = await engine.run(query)
-
-        show("\n=== Engineering Objective ===")
-        show(result.objective.as_prompt())
 
         show(f"\n=== Tasks Created ({len(result.tasks)}) ===")
         if not result.tasks:
